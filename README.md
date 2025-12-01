@@ -39,13 +39,14 @@ python src/main.py
 4. **Selecione o diretório de saída**: Escolha a pasta onde os arquivos SQL serão salvos
 
 5. **Configure a tabela**:
-   - Digite o nome da tabela de destino (ex: `schema.tabela`)
+   - Digite o nome da tabela de destino (ex: `dominio.tabela`)
    - Escolha a operação: UPDATE, INSERT ou DELETE
 
 6. **Selecione as colunas**:
-   - **WHERE**: Colunas que serão usadas como condições principais na cláusula WHERE
-   - **AND**: Colunas adicionais para condições AND na cláusula WHERE
+   - **WHERE/AND**: Colunas que serão usadas como condições nas cláusulas WHERE e AND
+   - **CONDIÇÕES**: Após a inserção das condições, neste campo voce podera dizer qual o nome dela da tabela.
    - **UPDATE/INSERT**: Colunas que serão atualizadas (UPDATE) ou inseridas (INSERT)
+   - **UPDATE/INSERT**: Após a inserção das colunas, neste campo voce podera dizer qual o nome dela na tabela.
 
 7. **Gere os scripts**: Clique em "Gerar Scripts SQL" e aguarde o processamento
 

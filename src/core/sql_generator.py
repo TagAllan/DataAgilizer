@@ -13,17 +13,32 @@ logger = logging.getLogger(__name__)
 class SQLGenerator:
     """Classe para geração de scripts PL/SQL para Oracle."""
     
-    def __init__(self, table_name: str, operation: str = "UPDATE"):
+    def __init__(self, table_name: str, operation: str = "UPDATE", column_mapping: Dict[str, str] = None):
         """
         Inicializa o gerador de PL/SQL.
         
         Args:
             table_name: Nome da tabela de destino
             operation: Tipo de operação (UPDATE, INSERT, DELETE)
+            column_mapping: Dicionário mapeando nomes de colunas do Excel para nomes no banco
+                          {coluna_excel: coluna_banco}
         """
         self.table_name = table_name
         self.operation = operation.upper()
         self.max_records_per_file = 1000
+        self.column_mapping = column_mapping or {}
+    
+    def _get_bank_column_name(self, excel_column: str) -> str:
+        """
+        Retorna o nome da coluna no banco de dados.
+        
+        Args:
+            excel_column: Nome da coluna no Excel
+            
+        Returns:
+            Nome da coluna no banco (mapeado ou o mesmo do Excel)
+        """
+        return self.column_mapping.get(excel_column, excel_column)
         
     def generate_select(self, where_conditions: List[Dict[str, Any]]) -> str:
         """
@@ -40,7 +55,9 @@ class SQLGenerator:
         
         where_parts = []
         for condition in where_conditions:
-            column = condition['column']
+            excel_column = condition['column']
+            # Usa nome mapeado do banco
+            column = self._get_bank_column_name(excel_column)
             values = condition['values']
             
             # Formata valores adequadamente
@@ -81,19 +98,21 @@ class SQLGenerator:
         for row in rows:
             # Monta a cláusula SET
             set_parts = []
-            for col in update_columns:
-                value = row.get(col, 'NULL')
+            for excel_col in update_columns:
+                bank_col = self._get_bank_column_name(excel_col)
+                value = row.get(excel_col, 'NULL')
                 formatted_value = self._format_value(value)
-                set_parts.append(f"{col} = {formatted_value}")
+                set_parts.append(f"{bank_col} = {formatted_value}")
             
             set_clause = ", ".join(set_parts)
             
             # Monta a cláusula WHERE
             where_parts = []
-            for col in where_columns:
-                value = row.get(col, 'NULL')
+            for excel_col in where_columns:
+                bank_col = self._get_bank_column_name(excel_col)
+                value = row.get(excel_col, 'NULL')
                 formatted_value = self._format_value(value)
-                where_parts.append(f"{col} = {formatted_value}")
+                where_parts.append(f"{bank_col} = {formatted_value}")
             
             where_clause = " AND ".join(where_parts)
             
@@ -117,12 +136,14 @@ class SQLGenerator:
             return ""
         
         inserts = []
-        columns_str = ", ".join(columns)
+        # Mapeia nomes das colunas para o banco
+        bank_columns = [self._get_bank_column_name(col) for col in columns]
+        columns_str = ", ".join(bank_columns)
         
         for row in rows:
             values = []
-            for col in columns:
-                value = row.get(col, 'NULL')
+            for excel_col in columns:
+                value = row.get(excel_col, 'NULL')
                 formatted_value = self._format_value(value)
                 values.append(formatted_value)
             
@@ -149,10 +170,11 @@ class SQLGenerator:
         deletes = []
         for row in rows:
             where_parts = []
-            for col in where_columns:
-                value = row.get(col, 'NULL')
+            for excel_col in where_columns:
+                bank_col = self._get_bank_column_name(excel_col)
+                value = row.get(excel_col, 'NULL')
                 formatted_value = self._format_value(value)
-                where_parts.append(f"{col} = {formatted_value}")
+                where_parts.append(f"{bank_col} = {formatted_value}")
             
             where_clause = " AND ".join(where_parts)
             deletes.append(f"DELETE FROM {self.table_name} WHERE {where_clause};")
@@ -189,10 +211,10 @@ class SQLGenerator:
         
         # Gera SELECT para validação
         where_conditions = []
-        for col in where_columns:
-            values = [row.get(col) for row in rows if row.get(col) is not None]
+        for excel_col in where_columns:
+            values = [row.get(excel_col) for row in rows if row.get(excel_col) is not None]
             if values:
-                where_conditions.append({'column': col, 'values': list(set(values))})
+                where_conditions.append({'column': excel_col, 'values': list(set(values))})
         
         if where_conditions:
             content.append(self.generate_select(where_conditions))

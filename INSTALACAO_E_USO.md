@@ -125,14 +125,5 @@ Quando executar, abrirá uma janela com interface gráfica contendo:
 5. Executar: `python run.py`
 6. Usar a interface gráfica!
 
-## Dica Extra: Criar Atalho na Área de Trabalho
-
-1. Clique com botão direito em `EXECUTAR.bat`
-2. Selecione "Enviar para" → "Área de trabalho (criar atalho)"
-3. Agora você pode executar direto da área de trabalho!
-
----
-
-**Pronto! Agora você pode usar o Agilizador SQL em qualquer computador!**
 
 

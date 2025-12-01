@@ -32,7 +32,7 @@ class MainWindow:
         """
         self.root = root
         self.root.title("Agilizador SQL - Gerador de Scripts SQL")
-        self.root.geometry("900x800")
+        self.root.geometry("1100x750")
         self.root.resizable(True, True)
         
         # Variáveis de estado
@@ -47,16 +47,28 @@ class MainWindow:
         self.available_columns: List[str] = []
         
         # Listas de seleção
-        self.where_columns = []
-        self.and_columns = []
+        self.where_columns = []  # Agora contém tanto WHERE quanto AND
         self.update_columns = []
+        
+        # Mapeamento de colunas (Excel -> Banco)
+        self.column_mapping: dict = {}  # {coluna_excel: coluna_banco}
         
         # Widgets de interface
         self.sheet_combo: Optional[ttk.Combobox] = None
         self.columns_listbox: Optional[tk.Listbox] = None
-        self.where_listbox: Optional[tk.Listbox] = None
-        self.and_listbox: Optional[tk.Listbox] = None
-        self.update_listbox: Optional[tk.Listbox] = None
+        
+        # Containers com canvas para Condições e UPDATE (com scroll e campos ao lado)
+        self.where_container: Optional[ttk.Frame] = None
+        self.where_canvas: Optional[tk.Canvas] = None
+        self.where_scroll_frame: Optional[ttk.Frame] = None
+        
+        self.update_container: Optional[ttk.Frame] = None
+        self.update_canvas: Optional[tk.Canvas] = None
+        self.update_scroll_frame: Optional[ttk.Frame] = None
+        
+        # Dicionários para armazenar widgets de mapeamento por coluna
+        self.where_mapping_widgets: dict = {}  # {coluna_excel: (frame, entry_var)}
+        self.update_mapping_widgets: dict = {}
         
         self._create_widgets()
         self._setup_logging()
@@ -67,6 +79,43 @@ class MainWindow:
             level=logging.INFO,
             format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
         )
+    
+    def _create_scrollable_list(self, parent: ttk.Frame, list_type: str):
+        """Cria uma lista scrollável com campos de mapeamento ao lado de cada item."""
+        # Canvas com scrollbar
+        canvas = tk.Canvas(parent, highlightthickness=0)
+        scrollbar = ttk.Scrollbar(parent, orient=tk.VERTICAL, command=canvas.yview)
+        scroll_frame = ttk.Frame(canvas)
+        
+        scroll_frame.bind(
+            "<Configure>",
+            lambda e: canvas.configure(scrollregion=canvas.bbox("all"))
+        )
+        
+        canvas.create_window((0, 0), window=scroll_frame, anchor="nw")
+        canvas.configure(yscrollcommand=scrollbar.set)
+        
+        if list_type == "where":
+            canvas.grid(row=1, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
+            canvas.configure(height=200)  # Altura maior para comportar WHERE e AND juntos
+            scrollbar.grid(row=1, column=1, sticky=(tk.N, tk.S))
+            self.where_canvas = canvas
+            self.where_scroll_frame = scroll_frame
+        elif list_type == "update":
+            canvas.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S), padx=5, pady=5)
+            canvas.configure(height=200)  # Altura igual para UPDATE/INSERT
+            scrollbar.grid(row=0, column=1, sticky=(tk.N, tk.S), padx=(0, 5), pady=5)
+            self.update_canvas = canvas
+            self.update_scroll_frame = scroll_frame
+        
+        parent.columnconfigure(0, weight=1)
+        
+        # Bind mousewheel apenas quando o mouse estiver sobre o canvas
+        def _on_mousewheel(event):
+            if canvas.winfo_containing(event.x_root, event.y_root):
+                canvas.yview_scroll(int(-1*(event.delta/120)), "units")
+        canvas.bind("<Enter>", lambda e: canvas.bind_all("<MouseWheel>", _on_mousewheel))
+        canvas.bind("<Leave>", lambda e: canvas.unbind_all("<MouseWheel>"))
     
     def _create_widgets(self):
         """Cria todos os widgets da interface."""
@@ -148,7 +197,7 @@ class MainWindow:
         row += 1
         
         # Seção: Seleção de Colunas
-        columns_frame = ttk.LabelFrame(main_frame, text="Seleção de Colunas", padding="10")
+        columns_frame = ttk.LabelFrame(main_frame, text="Seleção de Colunas e Mapeamento", padding="10")
         columns_frame.grid(row=row, column=0, columnspan=3, sticky=(tk.W, tk.E, tk.N, tk.S), pady=5)
         columns_frame.columnconfigure(0, weight=1)
         columns_frame.columnconfigure(1, weight=1)
@@ -158,10 +207,10 @@ class MainWindow:
         main_frame.rowconfigure(row, weight=1)
         
         # Colunas disponíveis
-        ttk.Label(columns_frame, text="Colunas Disponíveis").grid(
+        ttk.Label(columns_frame, text="Colunas Disponíveis", width=25).grid(
             row=0, column=0, padx=5, pady=5
         )
-        self.columns_listbox = tk.Listbox(columns_frame, height=10, selectmode=tk.EXTENDED)
+        self.columns_listbox = tk.Listbox(columns_frame, height=8, selectmode=tk.EXTENDED)
         self.columns_listbox.grid(row=1, column=0, sticky=(tk.W, tk.E, tk.N, tk.S), padx=5)
         scrollbar1 = ttk.Scrollbar(columns_frame, orient=tk.VERTICAL, command=self.columns_listbox.yview)
         scrollbar1.grid(row=1, column=0, sticky=(tk.E, tk.N, tk.S), padx=0)
@@ -169,38 +218,29 @@ class MainWindow:
         
         # Botões de ação
         buttons_frame = ttk.Frame(columns_frame)
-        buttons_frame.grid(row=1, column=1, padx=10)
+        buttons_frame.grid(row=1, column=1, padx=5, sticky=tk.N)
         
-        ttk.Button(buttons_frame, text="→ WHERE", 
-                  command=lambda: self._move_columns(self.columns_listbox, self.where_listbox, self.where_columns)).pack(pady=5)
-        ttk.Button(buttons_frame, text="→ AND", 
-                  command=lambda: self._move_columns(self.columns_listbox, self.and_listbox, self.and_columns)).pack(pady=5)
-        ttk.Button(buttons_frame, text="→ UPDATE", 
-                  command=lambda: self._move_columns(self.columns_listbox, self.update_listbox, self.update_columns)).pack(pady=5)
-        ttk.Button(buttons_frame, text="← Remover", 
-                  command=self._remove_selected).pack(pady=5)
+        ttk.Button(buttons_frame, text="→ CONDIÇÃO", 
+                  command=lambda: self._move_columns(self.columns_listbox, "where"), width=20).pack(pady=3)
+        ttk.Button(buttons_frame, text="→ UPDATE/INSERT", 
+                  command=lambda: self._move_columns(self.columns_listbox, "update"), width=20).pack(pady=3)
         
-        # WHERE
-        ttk.Label(columns_frame, text="WHERE (Condições)").grid(
-            row=0, column=2, padx=5, pady=5
-        )
-        self.where_listbox = tk.Listbox(columns_frame, height=10)
-        self.where_listbox.grid(row=1, column=2, sticky=(tk.W, tk.E, tk.N, tk.S), padx=5)
+        # Condições (WHERE e AND juntos) com mapeamento inline
+        self.where_container = ttk.Frame(columns_frame)
+        self.where_container.grid(row=0, column=2, rowspan=2, sticky=(tk.W, tk.E, tk.N, tk.S), padx=5)
+        self.where_container.columnconfigure(0, weight=1)
+        self.where_container.rowconfigure(1, weight=1)
         
-        # AND
-        ttk.Label(columns_frame, text="AND (Condições Adicionais)").grid(
-            row=0, column=3, padx=5, pady=5
-        )
-        self.and_listbox = tk.Listbox(columns_frame, height=10)
-        self.and_listbox.grid(row=1, column=3, sticky=(tk.W, tk.E, tk.N, tk.S), padx=5)
+        ttk.Label(self.where_container, text="CONDIÇÕES (WHERE/AND)").grid(row=0, column=0, pady=5)
+        self._create_scrollable_list(self.where_container, "where")
         
-        # UPDATE/INSERT
-        update_label_text = "Colunas para UPDATE/INSERT"
-        ttk.Label(columns_frame, text=update_label_text).grid(
-            row=2, column=0, columnspan=2, padx=5, pady=(10, 5)
-        )
-        self.update_listbox = tk.Listbox(columns_frame, height=5)
-        self.update_listbox.grid(row=3, column=0, columnspan=2, sticky=(tk.W, tk.E), padx=5, pady=5)
+        # UPDATE/INSERT com mapeamento inline (no lugar do AND)
+        self.update_container = ttk.LabelFrame(columns_frame, text="Colunas para UPDATE/INSERT")
+        self.update_container.grid(row=0, column=3, rowspan=2, sticky=(tk.W, tk.E, tk.N, tk.S), padx=5)
+        self.update_container.columnconfigure(0, weight=1)
+        self.update_container.rowconfigure(0, weight=1)
+        
+        self._create_scrollable_list(self.update_container, "update")
         
         row += 1
         
@@ -259,12 +299,23 @@ class MainWindow:
                 self.columns_listbox.insert(tk.END, col)
             
             # Limpa as seleções
-            self.where_listbox.delete(0, tk.END)
-            self.and_listbox.delete(0, tk.END)
-            self.update_listbox.delete(0, tk.END)
             self.where_columns = []
-            self.and_columns = []
             self.update_columns = []
+            self.column_mapping = {}
+            self.where_mapping_widgets = {}
+            self.update_mapping_widgets = {}
+            
+            # Limpa frames de mapeamento
+            for widget in self.where_scroll_frame.winfo_children():
+                widget.destroy()
+            for widget in self.update_scroll_frame.winfo_children():
+                widget.destroy()
+            
+            # Atualiza scroll regions
+            for canvas in [self.where_canvas, self.update_canvas]:
+                if canvas:
+                    canvas.update_idletasks()
+                    canvas.configure(scrollregion=canvas.bbox("all"))
             
         except Exception as e:
             messagebox.showerror("Erro", f"Erro ao ler aba:\n{str(e)}")
@@ -282,10 +333,22 @@ class MainWindow:
             
             self.output_directory.set(directory)
     
-    def _move_columns(self, source_listbox: tk.Listbox, target_listbox: tk.Listbox, target_list: List[str]):
-        """Move colunas selecionadas de uma listbox para outra."""
+    def _move_columns(self, source_listbox: tk.Listbox, target_type: str):
+        """Move colunas selecionadas e cria campos de mapeamento inline."""
         selected_indices = source_listbox.curselection()
         if not selected_indices:
+            return
+        
+        # Determina qual container usar
+        if target_type == "where":
+            target_list = self.where_columns
+            scroll_frame = self.where_scroll_frame
+            mapping_widgets = self.where_mapping_widgets
+        elif target_type == "update":
+            target_list = self.update_columns
+            scroll_frame = self.update_scroll_frame
+            mapping_widgets = self.update_mapping_widgets
+        else:
             return
         
         selected_items = [source_listbox.get(i) for i in selected_indices]
@@ -295,27 +358,94 @@ class MainWindow:
             item = source_listbox.get(i)
             if item not in target_list:
                 target_list.append(item)
-                target_listbox.insert(tk.END, item)
                 source_listbox.delete(i)
+                
+                # Cria item com campo de mapeamento inline
+                self._create_mapping_item(item, scroll_frame, target_type, mapping_widgets)
+        
+        # Atualiza scroll
+        if target_type == "where" and self.where_canvas:
+            self.where_canvas.update_idletasks()
+            self.where_canvas.configure(scrollregion=self.where_canvas.bbox("all"))
+        elif target_type == "update" and self.update_canvas:
+            self.update_canvas.update_idletasks()
+            self.update_canvas.configure(scrollregion=self.update_canvas.bbox("all"))
     
-    def _remove_selected(self):
-        """Remove colunas selecionadas das listboxes de destino."""
-        for listbox, column_list in [
-            (self.where_listbox, self.where_columns),
-            (self.and_listbox, self.and_columns),
-            (self.update_listbox, self.update_columns)
-        ]:
-            selected_indices = listbox.curselection()
-            if selected_indices:
-                # Remove em ordem reversa para manter os índices corretos
-                for i in reversed(selected_indices):
-                    item = listbox.get(i)
-                    if item in column_list:
-                        column_list.remove(item)
-                    listbox.delete(i)
-                    # Adiciona de volta à lista de disponíveis
-                    if item in self.available_columns and item not in self.columns_listbox.get(0, tk.END):
-                        self.columns_listbox.insert(tk.END, item)
+    def _create_mapping_item(self, excel_column: str, parent_frame: ttk.Frame, 
+                             column_type: str, mapping_widgets: dict):
+        """Cria um item com nome do Excel e campo de mapeamento ao lado."""
+        # Frame para o item completo
+        item_frame = ttk.Frame(parent_frame)
+        row = len(parent_frame.winfo_children())
+        item_frame.grid(row=row, column=0, sticky=(tk.W, tk.E), padx=2, pady=1)
+        item_frame.columnconfigure(1, weight=1)
+        
+        # Label com nome da coluna do Excel (compacto, ~18 caracteres)
+        display_text = excel_column[:18] + ("..." if len(excel_column) > 18 else "")
+        label = ttk.Label(item_frame, text=display_text, width=18, anchor=tk.W)
+        label.grid(row=0, column=0, padx=(0, 5), sticky=tk.W)
+        # Tooltip com nome completo
+        if len(excel_column) > 18:
+            def show_tooltip(event):
+                tooltip = tk.Toplevel()
+                tooltip.wm_overrideredirect(True)
+                tooltip.wm_geometry(f"+{event.x_root+10}+{event.y_root+10}")
+                tk.Label(tooltip, text=excel_column, background="yellow", 
+                        relief=tk.SOLID, borderwidth=1).pack()
+                tooltip.after(3000, tooltip.destroy)
+            label.bind("<Enter>", show_tooltip)
+        
+        # Campo de entrada para nome no banco (menor, ao lado, ~15 caracteres)
+        var = tk.StringVar(value=excel_column)
+        entry = ttk.Entry(item_frame, textvariable=var, width=15)
+        entry.grid(row=0, column=1, padx=2, sticky=(tk.W, tk.E))
+        
+        # Botão de remover (pequeno)
+        remove_btn = ttk.Button(item_frame, text="×", width=3, 
+                               command=lambda: self._remove_single_item(excel_column, column_type, item_frame))
+        remove_btn.grid(row=0, column=2, padx=(2, 0))
+        
+        # Armazena referências
+        mapping_widgets[excel_column] = (item_frame, var)
+        self.column_mapping[excel_column] = var
+    
+    
+    def _remove_single_item(self, excel_column: str, column_type: str, item_frame: ttk.Frame):
+        """Remove um único item da lista."""
+        # Remove da lista apropriada
+        if column_type == "where":
+            if excel_column in self.where_columns:
+                self.where_columns.remove(excel_column)
+            if excel_column in self.where_mapping_widgets:
+                del self.where_mapping_widgets[excel_column]
+            canvas = self.where_canvas
+        elif column_type == "update":
+            if excel_column in self.update_columns:
+                self.update_columns.remove(excel_column)
+            if excel_column in self.update_mapping_widgets:
+                del self.update_mapping_widgets[excel_column]
+            canvas = self.update_canvas
+        else:
+            canvas = None
+        
+        # Remove do mapeamento
+        if excel_column in self.column_mapping:
+            del self.column_mapping[excel_column]
+        
+        # Remove o widget
+        try:
+            item_frame.destroy()
+        except:
+            pass
+        
+        # Adiciona de volta à lista de disponíveis
+        if excel_column in self.available_columns and excel_column not in self.columns_listbox.get(0, tk.END):
+            self.columns_listbox.insert(tk.END, excel_column)
+        
+        # Atualiza scroll region
+        if canvas:
+            canvas.update_idletasks()
+            canvas.configure(scrollregion=canvas.bbox("all"))
     
     def _process_data(self):
         """Processa os dados e gera os arquivos SQL."""
@@ -340,10 +470,9 @@ class MainWindow:
                 messagebox.showerror("Erro", "Selecione uma aba do Excel")
                 return
             
-            # Valida colunas
-            all_where_columns = self.where_columns + self.and_columns
-            if not all_where_columns:
-                messagebox.showerror("Erro", "Selecione pelo menos uma coluna para WHERE")
+            # Valida colunas (agora where_columns contém todas as condições)
+            if not self.where_columns:
+                messagebox.showerror("Erro", "Selecione pelo menos uma coluna para CONDIÇÕES")
                 return
             
             operation = self.operation_type.get()
@@ -352,7 +481,7 @@ class MainWindow:
                 return
             
             is_valid, error_msg = validate_column_selection(
-                all_where_columns + self.update_columns, self.available_columns
+                self.where_columns + self.update_columns, self.available_columns
             )
             if not is_valid:
                 messagebox.showerror("Erro", error_msg)
@@ -371,7 +500,7 @@ class MainWindow:
                 return
             
             # Valida colunas nos dados
-            required_columns = all_where_columns + self.update_columns
+            required_columns = self.where_columns + self.update_columns
             if not processor.validate_columns(data, required_columns):
                 messagebox.showerror("Erro", "Algumas colunas selecionadas não existem nos dados")
                 return
@@ -379,23 +508,36 @@ class MainWindow:
             # Divide em lotes
             batches = processor.split_into_batches(data)
             
+            # Prepara mapeamento de colunas (Excel -> Banco)
+            column_mapping = {}
+            for excel_col in self.where_columns + self.update_columns:
+                if excel_col in self.column_mapping:
+                    # Se é StringVar, pega o valor
+                    if isinstance(self.column_mapping[excel_col], tk.StringVar):
+                        column_mapping[excel_col] = self.column_mapping[excel_col].get() or excel_col
+                    else:
+                        column_mapping[excel_col] = self.column_mapping[excel_col]
+                else:
+                    # Se não tem mapeamento, usa o nome do Excel
+                    column_mapping[excel_col] = excel_col
+            
             # Gera os arquivos SQL
-            generator = SQLGenerator(self.table_name.get(), operation)
+            generator = SQLGenerator(self.table_name.get(), operation, column_mapping=column_mapping)
             output_dir = Path(self.output_directory.get())
             
             files_created = []
             for i, batch in enumerate(batches, 1):
                 if operation == "UPDATE":
                     content = generator.generate_file_content(
-                        batch, all_where_columns, update_columns=self.update_columns
+                        batch, self.where_columns, update_columns=self.update_columns
                     )
                 elif operation == "INSERT":
                     content = generator.generate_file_content(
-                        batch, all_where_columns, insert_columns=self.update_columns
+                        batch, self.where_columns, insert_columns=self.update_columns
                     )
                 else:  # DELETE
                     content = generator.generate_file_content(
-                        batch, all_where_columns
+                        batch, self.where_columns
                     )
                 
                 filename = f"lote_{i}.sql"
