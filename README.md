@@ -97,10 +97,6 @@ BEGIN
   UPDATE schema.tabela SET coluna3 = 'valor2' WHERE coluna1 = 2 AND coluna2 = 'B';
   ...
   COMMIT;
-EXCEPTION
-  WHEN OTHERS THEN
-    ROLLBACK;
-    RAISE;
 END;
 /
 ```

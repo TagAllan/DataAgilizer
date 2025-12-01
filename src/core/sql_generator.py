@@ -229,10 +229,6 @@ class SQLGenerator:
             content.append("BEGIN")
             content.append(updates)
             content.append("  COMMIT;")
-            content.append("EXCEPTION")
-            content.append("  WHEN OTHERS THEN")
-            content.append("    ROLLBACK;")
-            content.append("    RAISE;")
             content.append("END;")
             content.append("/")
         
@@ -244,10 +240,6 @@ class SQLGenerator:
             content.append("BEGIN")
             content.append(inserts)
             content.append("  COMMIT;")
-            content.append("EXCEPTION")
-            content.append("  WHEN OTHERS THEN")
-            content.append("    ROLLBACK;")
-            content.append("    RAISE;")
             content.append("END;")
             content.append("/")
         
@@ -257,10 +249,6 @@ class SQLGenerator:
             content.append("BEGIN")
             content.append(deletes)
             content.append("  COMMIT;")
-            content.append("EXCEPTION")
-            content.append("  WHEN OTHERS THEN")
-            content.append("    ROLLBACK;")
-            content.append("    RAISE;")
             content.append("END;")
             content.append("/")
         
